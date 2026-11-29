@@ -8,11 +8,12 @@ import (
 	"github.com/AxeForging/dupehound/helpers"
 )
 
-// StagedFiles returns the absolute paths of files staged for commit (added, copied, modified).
+// StagedFiles returns the absolute paths of files under repoRoot staged for commit
+// (added, copied, modified). repoRoot may be any directory inside the repository.
 // Returns an empty slice (no error) if not inside a git repository.
 // Only files with supported language extensions are returned.
 func StagedFiles(repoRoot string) ([]string, error) {
-	cmd := exec.Command("git", "diff", "--cached", "--name-only", "--diff-filter=ACM")
+	cmd := exec.Command("git", "diff", "--cached", "--name-only", "--relative", "--diff-filter=ACM")
 	cmd.Dir = repoRoot
 	out, err := cmd.Output()
 	if err != nil {

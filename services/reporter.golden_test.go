@@ -121,7 +121,7 @@ func TestReporterGolden(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read golden (run with -update to create): %v", err)
 			}
-			if tc.got != string(want) {
+			if portableOutput(tc.got) != portableOutput(string(want)) {
 				t.Errorf("%s output drifted from golden.\n--- got ---\n%s\n--- want ---\n%s", tc.name, tc.got, want)
 			}
 		})
