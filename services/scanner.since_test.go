@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -425,5 +426,108 @@ func TestDetector_InScopeFilter_OutOfRangeIndexIsSafe(t *testing.T) {
 	}
 	if !fileInScope(nil, 0) {
 		t.Error("fileInScope nil scope should always return true")
+	}
+}
+
+// rustAlpha is the function from the v0.3.0 bug report: src/two.rs was this
+// file with alpha renamed to beta, and `scan --staged` reported 0 clones.
+const rustAlpha = `pub fn alpha(items: &[i32]) -> i32 {
+    let mut total = 0;
+    let mut count = 0;
+    for item in items {
+        if *item > 10 {
+            total += item * 2;
+            count += 1;
+        } else if *item < 0 {
+            total -= item;
+            count += 2;
+        } else {
+            total += 1;
+        }
+    }
+    let avg = if count > 0 { total / count } else { 0 };
+    let mut result = Vec::new();
+    for i in 0..avg {
+        result.push(i * total);
+        if i % 3 == 0 {
+            result.push(count);
+        }
+    }
+    let sum: i32 = result.iter().sum();
+    if sum > 1000 {
+        return sum / 2;
+    }
+    sum + total + count
+}
+`
+
+// copiedRustRepo builds the bug-report repo: src/one.rs committed, src/two.rs
+// (a renamed copy) staged. With commit set, two.rs is committed as well.
+func copiedRustRepo(t *testing.T, commit bool) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	dir := t.TempDir()
+	gitRun(t, dir, "init", "-q", "-b", "main")
+	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(dir, "src", name), []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		gitRun(t, dir, "add", "src/"+name)
+	}
+	write("one.rs", rustAlpha)
+	gitCommit(t, dir, "one")
+	write("two.rs", strings.ReplaceAll(rustAlpha, "alpha", "beta"))
+	if commit {
+		gitCommit(t, dir, "two")
+	}
+	return dir
+}
+
+// TestScanner_GitScope_FindsCopyWhateverThePathForm is the regression test
+// for the v0.3.0 bug where --staged and --since reported 0 clones for a copied
+// function that a plain scan found. Staged paths were absolute while clone
+// instances carry the walker's (relative) form, and git prints paths from the
+// repository root, so a --path below the root never matched either filter.
+func TestScanner_GitScope_FindsCopyWhateverThePathForm(t *testing.T) {
+	cases := []struct {
+		name   string
+		cwd    string // relative to the repo; "" keeps the test's working directory
+		path   string // relative to the repo unless cwd is set
+		staged bool
+	}{
+		{"staged, --path . at root", ".", ".", true},
+		{"staged, --path . in subdirectory", "src", ".", true},
+		{"staged, absolute subdirectory", "", "src", true},
+		{"since, --path . in subdirectory", "src", ".", false},
+		{"since, absolute subdirectory", "", "src", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := copiedRustRepo(t, !tc.staged)
+			path := filepath.Join(dir, tc.path)
+			if tc.cwd != "" {
+				t.Chdir(filepath.Join(dir, tc.cwd))
+				path = tc.path
+			}
+			opts := ScanOptions{Path: path, MinTokens: 50, Staged: tc.staged}
+			if !tc.staged {
+				opts.Since = "HEAD~1"
+			}
+			r, err := NewScannerService().Scan(opts)
+			if err != nil {
+				t.Fatalf("scan: %v", err)
+			}
+			if len(r.Clones) != 1 {
+				t.Errorf("clones = %d, want 1 (one.rs and two.rs)", len(r.Clones))
+			}
+			if !tc.staged && len(r.NewClones) != 1 {
+				t.Errorf("new clones = %d, want 1", len(r.NewClones))
+			}
+		})
 	}
 }

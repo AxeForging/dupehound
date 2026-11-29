@@ -250,14 +250,7 @@ func (s *ScannerService) Scan(opts ScanOptions) (*domain.Report, error) {
 			// Rekey by the same form used in tokenizedFiles[i].Path so the
 			// downstream lookups (scope filter AND NewClones filter) match.
 			changedLines = make(map[string][]changedLineRange, len(cl))
-			tfByAbs := make(map[string]string, len(tokenizedFiles))
-			for _, tf := range tokenizedFiles {
-				abs, err := filepath.Abs(tf.Path)
-				if err != nil {
-					abs = tf.Path
-				}
-				tfByAbs[filepath.Clean(abs)] = tf.Path
-			}
+			tfByAbs := scannedPathsByAbs(tokenizedFiles)
 			for absKey, ranges := range cl {
 				if origPath, ok := tfByAbs[filepath.Clean(absKey)]; ok {
 					changedLines[origPath] = ranges
@@ -335,9 +328,14 @@ func (s *ScannerService) Scan(opts ScanOptions) (*domain.Report, error) {
 			clones = nil
 		} else {
 			helpers.Log.Info().Int("staged_files", len(staged)).Msg("filtering clones to staged files")
+			// Same path-form rekeying as --since: staged paths are absolute,
+			// clone instances carry the walker's form.
+			tfByAbs := scannedPathsByAbs(tokenizedFiles)
 			stagedSet := make(map[string]bool, len(staged))
 			for _, f := range staged {
-				stagedSet[f] = true
+				if origPath, ok := tfByAbs[filepath.Clean(f)]; ok {
+					stagedSet[origPath] = true
+				}
 			}
 			clones = filterStagedClones(clones, stagedSet)
 		}
@@ -449,4 +447,18 @@ func (s *ScannerService) Scan(opts ScanOptions) (*domain.Report, error) {
 	}
 
 	return report, nil
+}
+
+// scannedPathsByAbs maps each tokenized file's clean absolute path to the path
+// form the walker gave it, so git's paths can be matched to clone instances.
+func scannedPathsByAbs(files []TokenizedFile) map[string]string {
+	byAbs := make(map[string]string, len(files))
+	for _, tf := range files {
+		abs, err := filepath.Abs(tf.Path)
+		if err != nil {
+			abs = tf.Path
+		}
+		byAbs[filepath.Clean(abs)] = tf.Path
+	}
+	return byAbs
 }

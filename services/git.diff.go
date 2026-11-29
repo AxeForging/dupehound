@@ -54,6 +54,8 @@ type changedLineRange struct {
 // getChangedLines runs git diff to get changed files and line ranges since a ref.
 // The ref is first resolved to a SHA so that all downstream git calls use only
 // a fixed hex string — never user-controlled text that could be misread as a flag.
+// repoRoot may be any directory inside the repository: --relative makes git print
+// paths from it (not from the top level) and leave out files outside it.
 // Returns map[absFilePath][]changedLineRange, total changed file count, error.
 func getChangedLines(repoRoot, ref string) (map[string][]changedLineRange, int, error) {
 	sha, err := resolveGitRef(repoRoot, ref)
@@ -62,7 +64,7 @@ func getChangedLines(repoRoot, ref string) (map[string][]changedLineRange, int, 
 	}
 
 	// All git calls below use sha (hex only) — no user input reaches the command line.
-	cmd := exec.Command("git", "diff", "--name-only", sha+"...HEAD")
+	cmd := exec.Command("git", "diff", "--name-only", "--relative", sha+"...HEAD")
 	cmd.Dir = repoRoot
 	out, err := cmd.Output()
 	if err != nil {
@@ -96,7 +98,7 @@ func getChangedLines(repoRoot, ref string) (map[string][]changedLineRange, int, 
 // getChangedLinesForFile parses unified diff output to extract changed line ranges.
 // sha must be a hex SHA (output of resolveGitRef) — never raw user input.
 func getChangedLinesForFile(repoRoot, sha, relFile string) ([]changedLineRange, error) {
-	cmd := exec.Command("git", "diff", sha+"...HEAD", "--", relFile)
+	cmd := exec.Command("git", "diff", "--relative", sha+"...HEAD", "--", relFile)
 	cmd.Dir = repoRoot
 	out, err := cmd.Output()
 	if err != nil {
