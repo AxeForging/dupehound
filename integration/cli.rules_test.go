@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -112,7 +113,7 @@ func goldenScan(t *testing.T, name string, output string) {
 	if err != nil {
 		t.Fatalf("read golden: %v", err)
 	}
-	if output != string(want) {
+	if portableOutput(output) != portableOutput(string(want)) {
 		t.Errorf("output differs from %s (recorded before rules existed)\n--- got ---\n%s\n--- want ---\n%s", path, output, want)
 	}
 }
@@ -250,4 +251,17 @@ func TestRules_InitConfigLoadsAndUsesRules(t *testing.T) {
 	if !strings.Contains(out, `"rule": "tests"`) {
 		t.Errorf("starter rules did not apply to the test files:\n%s", out)
 	}
+}
+
+// portableOutput lets output and golden files recorded on Unix compare on
+// Windows too: reports print native separators there, and a checkout may turn
+// golden files into CRLF. Both sides go through it, so JSON-escaped
+// backslashes and quote escapes stay symmetric.
+func portableOutput(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	if runtime.GOOS == "windows" {
+		s = strings.ReplaceAll(s, `\\`, "/")
+		s = strings.ReplaceAll(s, `\`, "/")
+	}
+	return s
 }

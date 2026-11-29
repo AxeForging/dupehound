@@ -41,6 +41,7 @@ func TestFormatGitHub_Annotations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	out = portableOutput(out)
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
 
 	// Every line must be a valid workflow command.
